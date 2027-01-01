@@ -18,7 +18,7 @@ final class NativeViews {
     private static final int ACCENT = 0xffb3d2ff, PANEL = 0xff19212b, SELECTED = 0xff203d42;
     private final MainActivity host;
     TextView traffic;
-    ScrollView firstScroll;
+    ScrollView listScroll, detailScroll;
     NativeViews(MainActivity host) { this.host = host; }
 
     int dp(int n) { return Math.round(host.getResources().getDisplayMetrics().density * n); }
@@ -47,10 +47,12 @@ final class NativeViews {
             sw.setContentDescription(m.getString("name"));
             sw.setMinHeight(dp(52));
             sw.setMinWidth(dp(54));
-            bind(sw,m);
             // The service determines checked state, including cancelled permission prompts.
             sw.setOnCheckedChangeListener((v, b) -> {
-                if (b != m.optBoolean("checked")) v.setChecked(!b);
+                if (b != m.optBoolean("checked")) {
+                    v.setChecked(!b);
+                    host.event(m.optString("action"),m.optString("name"),"",null);
+                }
             });
             return sw;
         }
@@ -96,7 +98,8 @@ final class NativeViews {
         JSONArray children = m.getJSONArray("children");
         if (kind.equals("scroll")) {
             ScrollView scroll = new ScrollView(host);
-            if (firstScroll == null) firstScroll = scroll;
+            if (m.optBoolean("details")) detailScroll = scroll;
+            else listScroll = scroll;
             scroll.setClipToPadding(true);
             scroll.addView(inflate(children.getJSONObject(0)),MATCH_PARENT,WRAP_CONTENT);
             return scroll;

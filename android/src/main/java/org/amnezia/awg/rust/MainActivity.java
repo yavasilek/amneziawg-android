@@ -31,6 +31,8 @@ public final class MainActivity extends Activity {
     private String selected = "", pendingVpn, authName, authAction;
     private String session = "";
     private int availableWidth = -1;
+    private int listY, detailY;
+    private String shownProfile = "";
     private long revision;
     private boolean notified;
     private AlertDialog editor;
@@ -172,15 +174,19 @@ public final class MainActivity extends Activity {
         switch (type) {
             case "error": message(text); break;
             case "screen":
-                int y = views.firstScroll == null ? 0 : views.firstScroll.getScrollY();
-                views.firstScroll = null;
+                if (views.listScroll != null) listY = views.listScroll.getScrollY();
+                if (views.detailScroll != null) detailY = views.detailScroll.getScrollY();
+                if (!shownProfile.equals(result.optString("selected"))) detailY = 0;
+                shownProfile = result.optString("selected");
+                views.listScroll = views.detailScroll = null;
                 views.traffic = null;
                 selected = result.optString("selected");
                 View content = views.inflate(result);
                 root.removeAllViews();
                 root.addView(content,-1,-1);
-                ScrollView list = views.firstScroll;
-                if (list != null && y > 0) list.post(() -> list.scrollTo(0,y));
+                ScrollView list = views.listScroll, detail = views.detailScroll;
+                if (list != null && listY > 0) list.post(() -> list.scrollTo(0,listY));
+                if (detail != null && detailY > 0) detail.post(() -> detail.scrollTo(0,detailY));
                 break;
             case "select": selected = name; refresh(); break;
             case "refresh":

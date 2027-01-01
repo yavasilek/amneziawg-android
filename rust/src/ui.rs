@@ -46,7 +46,9 @@ fn details(name: &str, busy: bool) -> Result<V, String> {
         fields.push(button("Изменить","edit",name,"secondary"));
         fields.push(button("Удалить","confirm-delete",name,"danger"));
     }
-    Ok(group("scroll", vec![group("card",fields)]))
+    let mut scroll = group("scroll", vec![group("card",fields)]);
+    scroll["details"] = json!(true);
+    Ok(scroll)
 }
 
 fn panes(width: u64, selected: bool) -> (bool, bool) {
@@ -149,7 +151,7 @@ pub fn dispatch(r: &V, data: &[u8]) -> Result<V,String> {
         "new" => {
             let private = StaticSecret::random();
             let key = STANDARD.encode(private.to_bytes());
-            json!({"type":"editor","name":"","text":format!("[Interface]\nPrivateKey = {key}\nAddress = \nDNS = \n\n[Peer]\nPublicKey = \nEndpoint = \nAllowedIPs = 0.0.0.0/0, ::/0\nPersistentKeepalive = 25\n")})
+            json!({"type":"editor","name":"","text":format!("[Interface]\nPrivateKey = {key}\nAddress = \n# DNS = \n\n[Peer]\nPublicKey = \nEndpoint = \nAllowedIPs = 0.0.0.0/0, ::/0\nPersistentKeepalive = 25\n")})
         }
         "qr" => {
             let text = arg(r,"text");

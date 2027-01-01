@@ -17,4 +17,4 @@ for pair in "${@:-aarch64-linux-android:arm64-v8a}"; do
     install -Dm644 "target/$target/release/libawg.so" "../android/src/main/jniLibs/$abi/libawg.so"
 done
 cd ..
-bash gradlew -p android --no-daemon assembleRelease
+bash gradlew -p android --no-daemon assembleRelease assembleDebug signingKit

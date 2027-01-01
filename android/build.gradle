@@ -21,6 +21,7 @@ android {
     }
     buildFeatures { buildConfig true }
     buildTypes {
+        debug { applicationIdSuffix ".smoke" }
         release { minifyEnabled false }
     }
 }
@@ -28,4 +29,14 @@ android {
 dependencies {
     implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
+}
+
+// Resolve the standalone Apache-licensed verification library for offline releases.
+// Separate configuration: it is never included in the mobile app.
+configurations { offlineSigner }
+dependencies { offlineSigner 'com.android.tools.build:apksig:8.13.0' }
+tasks.register('signingKit', Copy) {
+    from configurations.offlineSigner
+    from '../ci/SignApk.java'
+    into layout.buildDirectory.dir('signing-kit')
 }

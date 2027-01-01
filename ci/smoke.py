@@ -1,6 +1,8 @@
 """Exercise one app session across two resizes on a fresh API 35 emulator."""
 from pathlib import Path
 import re
+import json
+import base64
 import struct
 import subprocess
 import sys
@@ -8,7 +10,8 @@ import time
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
-APP = "org.amnezia.awg.rust"
+PACKAGE = "org.amnezia.awg.rust"
+APP = PACKAGE
 LABEL = "Добавить туннель"
 SCREENS = [
     ("inner", 1418, 1536, 270),
@@ -58,6 +61,15 @@ def check_button(tree, width, height, bars):
         for left, top, r, b in bars:
             if x < r and y < b and right > left and bottom > top:
                 raise AssertionError(f"Add button {node.get('bounds')} overlaps system UI {(left, top, r, b)}")
+        if APP.endswith(".smoke"):
+            first = next((v for v in tree.iter("node") if v.get("text") == "Demo A"), None)
+            assert first is not None, "First profile missing"
+            fx, fy, fr, fb = map(int, RECT.fullmatch(first.get("bounds")).groups())
+            assert 0 < fx < fr < width and 0 < fy < fb < y
+            assert not any(fx < r and fy < b and fr > l and fb > t for l,t,r,b in bars), "First row overlaps OS"
+            switches = [v for v in tree.iter("node") if v.get("class") == "android.widget.Switch"]
+            assert len(switches) == 2
+            assert int(RECT.fullmatch(switches[0].get("bounds")).group(3)) > 0.75 * width, "Empty side panel"
         return node.get("bounds")
     raise AssertionError(f"Missing visible button: {LABEL}")
 
@@ -86,10 +98,23 @@ def capture(label, width, height, dpi, pid):
                 raise
 
 
-def main(apk):
+def main(apk, populated=False):
+    global APP
+    APP = PACKAGE + (".smoke" if populated else "")
     adb("wait-for-device", timeout=90)
     print(adb("install", "-r", str(apk.resolve()), timeout=120).decode())
     shell("pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
+    if populated:
+        # Generated fixtures live only in the debuggable test package on this emulator.
+        def sample(n):
+            key = base64.b64encode(bytes([n])*32).decode()
+            peer = base64.b64encode(bytes([n+1])*32).decode()
+            return (f"[Interface]\nAddress=10.0.0.2/32\nPrivateKey={key}\n"
+                    f"[Peer]\nPublicKey={peer}\nEndpoint=192.0.2.1:1234\nAllowedIPs=0.0.0.0/0\n")
+        sample_data = json.dumps({"Demo A":sample(1),"Demo B":sample(3)}).encode()
+        shell("run-as",APP,"mkdir","-p","no_backup")
+        subprocess.run(["adb","-e","exec-in","run-as",APP,"tee","no_backup/profiles.json"],
+                       input=sample_data, check=True, stdout=subprocess.DEVNULL, timeout=15)
     shell("input", "keyevent", "KEYCODE_WAKEUP")
     shell("wm", "dismiss-keyguard")
     pid = None
@@ -98,11 +123,11 @@ def main(apk):
             shell("wm", "size", f"{width}x{height}")
             shell("wm", "density", str(dpi))
             if pid is None:
-                print(shell("am", "start", "-W", "-S", "-n", f"{APP}/.MainActivity"))
+                print(shell("am", "start", "-W", "-S", "-n", f"{APP}/{PACKAGE}.MainActivity"))
                 pid = shell("pidof", APP)
                 if not pid:
                     raise AssertionError("App did not start")
-            capture(label, width, height, dpi, pid)
+            capture(("profiles-" if populated else "") + label, width, height, dpi, pid)
     finally:
         shell("wm", "size", "reset")
         shell("wm", "density", "reset")
@@ -110,3 +135,5 @@ def main(apk):
 
 if __name__ == "__main__":
     main(Path(sys.argv[1]))
+    if len(sys.argv) > 2:
+        main(Path(sys.argv[2]), True)
