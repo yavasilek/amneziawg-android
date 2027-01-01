@@ -1,0 +1,44 @@
+name: Rust Android
+on:
+  push:
+    branches: [rust-port, master]
+    paths: ['rust/**', 'android/**', 'ci/**', '.github/workflows/rust.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.repository == 'yavasilek/amneziawg-android'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Dependencies
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          cd rust
+          test -s Cargo.lock || cargo generate-lockfile
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dependency-lock
+          path: rust/Cargo.lock
+      - name: Test, cross-compile and package
+        run: |
+          SDK="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          "$SDK" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+          export ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/28.2.13676358"
+          bash ci/build-rust.sh aarch64-linux-android:arm64-v8a x86_64-linux-android:x86_64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-apk
+          path: android/build/outputs/apk/release/*-unsigned.apk
+          if-no-files-found: error
