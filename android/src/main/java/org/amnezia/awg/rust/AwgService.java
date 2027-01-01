@@ -47,6 +47,7 @@ public final class AwgService extends VpnService {
         error = null;
         pending = name;
         active = null;
+        QuickTile.refresh(context);
         Intent intent = new Intent(context, AwgService.class).putExtra(TICKET, ++generation);
         try {
             if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent);
@@ -63,6 +64,8 @@ public final class AwgService extends VpnService {
             return;
         }
         clearTunnel();
+        context.getSharedPreferences("vpn",MODE_PRIVATE).edit().putBoolean("running",false).apply();
+        QuickTile.refresh(context);
         context.stopService(new Intent(context, AwgService.class));
     }
 
@@ -109,6 +112,8 @@ public final class AwgService extends VpnService {
                 }
                 active = name;
                 pending = null;
+                getSharedPreferences("vpn",MODE_PRIVATE).edit().putString("last",name).putBoolean("running",true).apply();
+                QuickTile.refresh(this);
                 try {
                     startForeground(NOTIFICATION_ID, notification("Туннель включён"));
                 } catch (RuntimeException e) {
@@ -142,7 +147,7 @@ public final class AwgService extends VpnService {
     }
 
     @Override public void onDestroy() {
-        if (ticket == generation) clearTunnel();
+        if (ticket == generation) { clearTunnel(); QuickTile.refresh(this); }
         stopForeground(STOP_FOREGROUND_REMOVE);
         super.onDestroy();
     }

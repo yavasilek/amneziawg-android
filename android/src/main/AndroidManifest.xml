@@ -7,8 +7,9 @@
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <queries><intent><action android:name="android.intent.action.MAIN"/></intent></queries>
-    <application
+    <application android:name=".App"
         android:allowBackup="false" android:usesCleartextTraffic="false"
         android:icon="@drawable/ic_launcher" android:label="AmneziaWG Rust"
         android:theme="@style/AppTheme" android:resizeableActivity="true">
@@ -25,6 +26,14 @@
             android:foregroundServiceType="systemExempted">
             <intent-filter><action android:name="android.net.VpnService"/></intent-filter>
             <meta-data android:name="android.net.VpnService.SUPPORTS_ALWAYS_ON" android:value="false"/>
+        </service>
+        <receiver android:name=".App$Boot" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter>
+        </receiver>
+        <service android:name=".QuickTile" android:exported="true" android:icon="@drawable/ic_notification"
+            android:label="AmneziaWG Rust" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
+            <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="true"/>
         </service>
     </application>
 </manifest>

@@ -19,8 +19,12 @@ import java.util.concurrent.Executors;
 @SuppressWarnings("deprecation")
 public final class MainActivity extends Activity {
     static { System.loadLibrary("awg"); }
-    private static native String dispatch(String request, byte[] data);
+    static native String dispatch(String request, byte[] data);
     static native byte[] exportZip();
+
+    static void initStorage(String dir) {
+        dispatch("{\"op\":\"init\",\"dir\":" + JSONObject.quote(dir) + "}",null);
+    }
 
     private static final int VPN = 1, AUTH = 2;
     private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
@@ -83,7 +87,6 @@ public final class MainActivity extends Activity {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::onBackPressed);
         }
-        event("init","","",null);
     }
 
     private void sizeChanged() {
@@ -146,7 +149,7 @@ public final class MainActivity extends Activity {
             request.put("op",op).put("name",name).put("text",text).put("new",next)
                 .put("active",AwgService.active).put("pending",AwgService.pending)
                 .put("width",availableWidth).put("selected",selected);
-            if ("init".equals(op)) request.put("dir",getNoBackupFilesDir().getAbsolutePath());
+            request.put("restore",getSharedPreferences("vpn",MODE_PRIVATE).getBoolean("restore",false));
             if (layout) request.put("traffic",AwgService.stats());
         } catch (JSONException e) { message("Не удалось подготовить запрос."); return; }
         WORK.execute(() -> {
@@ -159,6 +162,13 @@ public final class MainActivity extends Activity {
                     if ("save".equals(op) && editor != null) {
                         if (!"error".equals(result.getString("type"))) editor.dismiss();
                         else editor.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                    }
+                    if (!"error".equals(result.optString("type")) && ("save".equals(op) || "delete".equals(op))) {
+                        SharedPreferences prefs = getSharedPreferences("vpn",MODE_PRIVATE);
+                        if (name.equals(prefs.getString("last",null))) {
+                            prefs.edit().putString("last","save".equals(op) ? next.trim() : null).apply();
+                            QuickTile.refresh(this);
+                        }
                     }
                     handle(result);
                 } catch (JSONException | RuntimeException e) {
@@ -226,6 +236,9 @@ public final class MainActivity extends Activity {
                 else startActivityForResult(consent,VPN);
                 break;
             case "stop": AwgService.disconnect(this); refresh(); break;
+            case "restore":
+                getSharedPreferences("vpn",MODE_PRIVATE).edit().putBoolean("restore",result.getBoolean("enabled")).apply();
+                message(text); break;
             case "about":
                 new AlertDialog.Builder(this).setTitle("AmneziaWG Rust " + BuildConfig.VERSION_NAME)
                     .setMessage("Неофициальная сборка • yavasilek\nRust · awgtun 0.12.0\nAndroid " + Build.VERSION.RELEASE)

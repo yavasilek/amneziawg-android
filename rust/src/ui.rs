@@ -116,6 +116,7 @@ fn menu(title: &str, items: &[(&str,&str)]) -> V {
 
 pub fn dispatch(r: &V, data: &[u8]) -> Result<V,String> {
     let op = arg(r,"op");
+    let restore = r["restore"].as_bool().unwrap_or(false);
     let name = arg(r,"name");
     let active = arg(r,"active");
     let pending = arg(r,"pending");
@@ -134,7 +135,12 @@ pub fn dispatch(r: &V, data: &[u8]) -> Result<V,String> {
             ("QR-код из изображения","image"),("Создать вручную","new")]),
         "menu" => menu("AmneziaWG Rust",&[
             ("Добавить туннель","add"),("Экспорт туннелей в ZIP","confirm-export"),
+            (if restore {"Отключить восстановление VPN при перезагрузке"} else {"Восстанавливать VPN после перезагрузки"},"restore"),
             ("О приложении","about")]),
+        "restore" if !restore => json!({"type":"confirm","action":"enable-restore","title":"Восстанавливать VPN?",
+            "text":"Если туннель был включён, приложение попробует запустить его после перезагрузки и разблокировки телефона."}),
+        "restore" | "enable-restore" => json!({"type":"restore","enabled":op=="enable-restore",
+            "text":if op=="enable-restore" {"Восстановление включено."} else {"Восстановление отключено."}}),
         "toggle" if busy => json!({"type":"stop"}),
         "toggle" if !active.is_empty() || !pending.is_empty() => json!({"type":"confirm","name":name,
             "action":"connect","title":"Переключить туннель?",
