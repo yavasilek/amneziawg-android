@@ -1,6 +1,6 @@
 [package]
 name = "awg"
-version = "3.1.7-rc.1"
+version = "3.1.8-rc.1"
 edition = "2021"
 publish = false
 

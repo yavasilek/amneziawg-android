@@ -112,8 +112,6 @@ def click_text(label):
     raise AssertionError("Missing menu option: "+label)
 
 def check_tile_prompt():
-    click_text("Меню")
-    click_text("Добавить плитку быстрых настроек")
     path="/sdcard/awg-tile.xml"
     for _ in range(5):
         time.sleep(1)
@@ -124,7 +122,11 @@ def check_tile_prompt():
         fallback=any(x.get("package")==APP and "Дважды проведите вниз" in x.get("text","") for x in nodes)
         if system_ui or fallback:
             print("Tile menu reached "+("system prompt" if system_ui else "manual fallback"))
-            shell("input","keyevent","KEYCODE_BACK")
+            # Explicitly decline the system offer if its standard button is exposed.
+            decline=next((x for x in nodes if x.get("text","").casefold() in ("cancel","no thanks","don’t add","don\'t add","not now","отмена","не добавлять")),None)
+            if decline is not None:
+                x,y,r,b=map(int,RECT.fullmatch(decline.get("bounds")).groups());shell("input","tap",str((x+r)//2),str((y+b)//2))
+            else: shell("input","keyevent","KEYCODE_BACK")
             return
     raise AssertionError("No tile prompt or fallback")
 
@@ -157,8 +159,13 @@ def main(apk, populated=False):
                 pid = shell("pidof", APP)
                 if not pid:
                     raise AssertionError("App did not start")
+                check_tile_prompt()
             capture(("profiles-" if populated else "") + label, width, height, dpi, pid)
-        if not populated: check_tile_prompt()
+        # Relaunch with existing preferences; the prompt must not recur.
+        shell("am","force-stop",APP)
+        shell("am","start","-W","-n",f"{APP}/{PACKAGE}.MainActivity")
+        reopened_pid=shell("pidof",APP)
+        capture(("profiles-" if populated else "")+"after-decline",width,height,dpi,reopened_pid)
     finally:
         shell("wm", "size", "reset")
         shell("wm", "density", "reset")
