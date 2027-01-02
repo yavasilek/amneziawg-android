@@ -15,6 +15,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.*;
 import java.net.*;
+import javax.net.ssl.SSLException;
 import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.Locale;
@@ -51,9 +52,10 @@ final class ForkUpdater {
         return assetRedirect && ("release-assets.githubusercontent.com".equals(url.getHost()) ||
             "objects.githubusercontent.com".equals(url.getHost()));
     }
+    private static final class PermanentFailure extends IOException { PermanentFailure(String detail){super(detail);} }
     private static HttpURLConnection open(String source, boolean asset, long offset, String etag) throws Exception {
         URL url = new URL(source);
-        if (asset ? !source.startsWith(ROOT) : !API.equals(source)) throw new IOException("source");
+        if (asset ? !source.startsWith(ROOT) : !API.equals(source)) throw new PermanentFailure("source");
         for (int redirects=0;redirects<5;redirects++) {
             HttpURLConnection c = (HttpURLConnection)url.openConnection();
             c.setInstanceFollowRedirects(false); c.setConnectTimeout(15000); c.setReadTimeout(30000);
@@ -65,11 +67,11 @@ final class ForkUpdater {
             if(status==200 || (asset&&status==206)) return c;
             if(status==408||status==429||status>=500){c.disconnect();throw new IOException("temporary HTTP "+status);}
             String next=c.getHeaderField("Location"); c.disconnect();
-            if(!asset || !Arrays.asList(301,302,303,307,308).contains(status) || next==null) throw new IOException("HTTP "+status);
+            if(!asset || !Arrays.asList(301,302,303,307,308).contains(status) || next==null) throw new PermanentFailure("HTTP "+status);
             url=new URL(url,next);
-            if(!trusted(url,true)) throw new IOException("redirect");
+            if(!trusted(url,true)) throw new PermanentFailure("redirect");
         }
-        throw new IOException("redirect limit");
+        throw new PermanentFailure("redirect limit");
     }
     private static byte[] readBounded(InputStream in,int max) throws IOException {
         ByteArrayOutputStream out=new ByteArrayOutputStream();
@@ -130,7 +132,7 @@ final class ForkUpdater {
                 try(InputStream in=c.getInputStream()){
                     return choose(new JSONArray(new String(readBounded(in,4*1024*1024),java.nio.charset.StandardCharsets.UTF_8)),BuildConfig.VERSION_NAME);
                 }finally{c.disconnect();}
-            }catch(IOException e){if(attempt==2)throw e;Thread.sleep(700L*(attempt+1));}
+            }catch(IOException e){if(attempt==2||e instanceof PermanentFailure||e instanceof SSLException)throw e;Thread.sleep(700L*(attempt+1));}
         }
         throw new IOException("retry limit");
     }
@@ -165,22 +167,24 @@ final class ForkUpdater {
         progress.setButton(ProgressDialog.BUTTON_NEGATIVE,"Отмена",(d,w)->cancelled.set(true));
         progress.show();
         IO.execute(()->{
-            File dir=new File(host.getCacheDir(),"fork-update"), temp=null, verified=null;
+            File dir=new File(host.getCacheDir(),"fork-update"), temp=null, verified=null, meta=null;
             try {
                 if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("directory");
                 // Cache is app-private; names depend only on a validated SHA-256 digest.
                 verified=new File(dir,"update-"+item.digest+".apk");
                 temp=new File(dir,"partial-"+item.digest+".part");
-                File[] old=dir.listFiles();if(old!=null)for(File f:old){if(f.getName().matches("(update-[0-9a-f]{64}\\.apk|partial-[0-9a-f]{64}\\.part)")&&!f.equals(verified)&&!f.equals(temp)&&System.currentTimeMillis()-f.lastModified()>7L*86400000)f.delete();}
+                meta=new File(dir,"partial-"+item.digest+".etag");
+                File[] old=dir.listFiles();if(old!=null)for(File f:old){if(f.getName().matches("(update-[0-9a-f]{64}\\.apk|partial-[0-9a-f]{64}\\.(part|etag))")&&!f.equals(verified)&&!f.equals(temp)&&!f.equals(meta)&&System.currentTimeMillis()-f.lastModified()>7L*86400000)f.delete();}
                 if(verified.isFile()){
                     try{verifyDigest(verified,item);verifyArchive(verified,item);}
                     catch(Exception invalid){verified.delete();}
                 }
                 if(!verified.isFile()){
-                    transfer(item,temp,progress);
+                    transfer(item,temp,meta,progress);
                     verifyDigest(temp,item);verifyArchive(temp,item);
                     if(cancelled.get())throw new InterruptedIOException();
                     if(!temp.renameTo(verified))throw new IOException("rename");
+                    meta.delete();
                 }
                 File result=verified;
                 host.runOnUiThread(()->{
@@ -193,7 +197,7 @@ final class ForkUpdater {
                         .setPositiveButton("Установить",(d,w)->install(result)).show();
                 });
             }catch(Exception e){
-                if(temp!=null)temp.delete();
+                if(cancelled.get()||e instanceof SecurityException||e instanceof PermanentFailure||e instanceof SSLException){if(temp!=null)temp.delete();if(meta!=null)meta.delete();}
                 if(e instanceof SecurityException && verified!=null)verified.delete();
                 host.runOnUiThread(()->{
                     busy=false;if(!live())return;progress.dismiss();
@@ -220,12 +224,19 @@ final class ForkUpdater {
     }
     // Resume within a bounded attempt series only with a strong ETag and an exact
     // Content-Range. Unknown/mismatched validators cause a clean restart.
-    private void transfer(Candidate item,File partial,ProgressDialog progress) throws Exception{
-        if(partial.exists()&&!partial.delete())throw new IOException("partial");
+    private void transfer(Candidate item,File partial,File meta,ProgressDialog progress) throws Exception{
         String validator=null;
+        if(partial.isFile()&&partial.length()>0&&partial.length()<item.size&&meta.isFile()){
+            try(InputStream in=new FileInputStream(meta)){
+                String saved=new String(readBounded(in,4096),java.nio.charset.StandardCharsets.UTF_8);
+                if(strongEtag(saved))validator=saved;
+            }catch(IOException ignored){}
+        }
+        if(validator==null){meta.delete();if(partial.exists()&&!partial.delete())throw new IOException("partial");}
         for(int attempt=0;attempt<3;attempt++){
             if(cancelled.get())throw new InterruptedIOException();
             long offset=validator==null?0:partial.length();
+            if(offset>=item.size) { validator=null;meta.delete();offset=0; }
             try{
                 HttpURLConnection c=open(item.url,true,offset,validator);
                 try{
@@ -233,10 +244,15 @@ final class ForkUpdater {
                     boolean strong=strongEtag(next);
                     if(c.getResponseCode()==206){
                         if(!validResume(offset,item.size,validator,next,c.getHeaderField("Content-Range"))){
-                            validator=null;throw new IOException("range");
+                            validator=null;meta.delete();throw new IOException("range");
                         }
-                    }else{offset=0;}
+                    }else{offset=0;meta.delete();if(partial.exists()&&!partial.delete())throw new IOException("partial");}
                     validator=strong?next:null;
+                    // Validator must describe the bytes written below. A truncated
+                    // metadata file is rejected on the next attempt; hash still gates install.
+                    if(validator!=null){
+                        try(FileOutputStream m=new FileOutputStream(meta)){m.write(validator.getBytes(java.nio.charset.StandardCharsets.UTF_8));m.getFD().sync();}
+                    }else meta.delete();
                     long total=offset;
                     try(InputStream in=c.getInputStream();FileOutputStream out=new FileOutputStream(partial,offset>0)){
                         byte[] buf=new byte[32768];int n;
@@ -253,7 +269,7 @@ final class ForkUpdater {
                     return;
                 }finally{c.disconnect();}
             }catch(IOException e){
-                if(cancelled.get()||attempt==2)throw e;
+                if(cancelled.get()||attempt==2||e instanceof PermanentFailure||e instanceof SSLException)throw e;
                 Thread.sleep(700L*(attempt+1));
             }
         }
