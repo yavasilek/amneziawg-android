@@ -16,6 +16,11 @@ public final class QuickTile extends TileService {
         catch (RuntimeException ignored) { /* Tile may not be installed. */ }
     }
 
+    @Override public void onTileAdded() {
+        super.onTileAdded();
+        TileOnboarding.markAdded(this);
+    }
+
     @Override public void onStartListening() {
         super.onStartListening();
         render();

@@ -40,7 +40,11 @@ public final class MainActivity extends Activity {
     private long revision;
     private boolean notified;
     private AlertDialog editor;
-    private boolean tilePending;
+    private boolean tilePending, resumed;
+    private final Runnable offerTile = () -> {
+        if (!resumed || !hasWindowFocus() || isFinishing() || isDestroyed() || tilePending) return;
+        if (TileOnboarding.claim(this)) addTile(false);
+    };
     private final ForkUpdater updater = new ForkUpdater(this);
     private final Runnable poll = new Runnable() {
         @Override public void run() {
@@ -64,6 +68,7 @@ public final class MainActivity extends Activity {
             pendingVpn = saved.getString("request");
             notified = saved.getBoolean("notified");
         }
+        if (TileListActivity.ACTION_OPEN_LIST.equals(getIntent().getAction())) selected = "";
         root = new FrameLayout(this);
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         else getWindow().getDecorView().setSystemUiVisibility(
@@ -88,6 +93,13 @@ public final class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::onBackPressed);
+        }
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (TileListActivity.ACTION_OPEN_LIST.equals(intent.getAction())) {
+            selected = ""; listY = 0; detailY = 0; refresh();
         }
     }
 
@@ -118,10 +130,19 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onResume() {
         super.onResume();
+        resumed = true;
+        main.post(offerTile);
         refresh();
         main.post(poll);
     }
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        main.removeCallbacks(offerTile);
+        if (focused && resumed) main.post(offerTile);
+    }
     @Override protected void onPause() {
+        resumed = false;
+        main.removeCallbacks(offerTile);
         main.removeCallbacks(poll);
         super.onPause();
     }
@@ -241,7 +262,7 @@ public final class MainActivity extends Activity {
             case "restore":
                 getSharedPreferences("vpn",MODE_PRIVATE).edit().putBoolean("restore",result.getBoolean("enabled")).apply();
                 message(text); break;
-            case "add-tile": addTile(); break;
+            case "add-tile": TileOnboarding.claim(this); addTile(true); break;
             case "check-update": updater.check(); break;
             case "about":
                 new AlertDialog.Builder(this).setTitle("AmneziaWG Rust " + BuildConfig.VERSION_NAME)
@@ -257,7 +278,7 @@ public final class MainActivity extends Activity {
             .setPositiveButton("Понятно",null).show();
     }
 
-    private void addTile() {
+    private void addTile(boolean explicit) {
         if (tilePending) return;
         if (Build.VERSION.SDK_INT < 33) { manualTile(); return; }
         StatusBarManager manager = getSystemService(StatusBarManager.class);
@@ -270,8 +291,8 @@ public final class MainActivity extends Activity {
                     tilePending = false;
                     if (isFinishing() || isDestroyed()) return;
                     if (result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED) message("Плитка добавлена.");
-                    else if (result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED) message("Плитка уже добавлена.");
-                    else if (result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED) message("Плитка не добавлена.");
+                    else if (result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED) { if (explicit) message("Плитка уже добавлена."); }
+                    else if (result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED) { if (explicit) message("Плитка не добавлена."); }
                     else manualTile();
                 });
         } catch (RuntimeException e) { tilePending = false; manualTile(); }
