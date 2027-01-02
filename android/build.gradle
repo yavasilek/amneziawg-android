@@ -10,9 +10,9 @@ android {
         applicationId 'org.amnezia.awg.rust'
         minSdk 24
         targetSdk 36
-        versionCode 14
-        versionName '3.1.6-rc.1'
-        testInstrumentationRunner 'android.test.InstrumentationTestRunner'
+        versionCode 15
+        versionName '3.1.7-rc.1'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -28,6 +28,8 @@ android {
 
 dependencies {
     implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'junit:junit:4.13.2'
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
 }
 

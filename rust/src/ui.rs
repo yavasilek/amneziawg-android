@@ -134,7 +134,8 @@ pub fn dispatch(r: &V, data: &[u8]) -> Result<V,String> {
             ("Импорт из файла или ZIP","file"),("Сканировать QR-код","scan"),
             ("QR-код из изображения","image"),("Создать вручную","new")]),
         "menu" => menu("AmneziaWG Rust",&[
-            ("Добавить туннель","add"),("Экспорт туннелей в ZIP","confirm-export"),
+            ("Добавить туннель","add"),("Добавить плитку быстрых настроек","add-tile"),
+            ("Проверить обновления","check-update"),("Экспорт туннелей в ZIP","confirm-export"),
             (if restore {"Отключить восстановление VPN при перезагрузке"} else {"Восстанавливать VPN после перезагрузки"},"restore"),
             ("О приложении","about")]),
         "restore" if !restore => json!({"type":"confirm","action":"enable-restore","title":"Восстанавливать VPN?",
@@ -176,7 +177,7 @@ pub fn dispatch(r: &V, data: &[u8]) -> Result<V,String> {
         "confirm-export" => json!({"type":"confirm","action":"auth-export","title":"Экспортировать все профили?",
             "text":"ZIP содержит закрытые ключи без пароля. Сохраните его в надёжном месте и удалите после переноса."}),
         "auth-export" => json!({"type":"auth","action":"export"}),
-        "export"|"file"|"image"|"scan"|"about" => json!({"type":op}),
+        "export"|"file"|"image"|"scan"|"about"|"add-tile"|"check-update" => json!({"type":op}),
         _ => return Err("Неизвестное действие.".into())
     })
 }
@@ -189,6 +190,14 @@ mod tests {
         for w in [320, 599, 600, 839, 840, 1024, 1418] {
             assert_eq!(panes(w,false),(true,false));
             assert_eq!(panes(w,true),(w>=840,true));
+        }
+    }
+    #[test]
+    fn menu_routes_tile_and_update() {
+        let menu = dispatch(&json!({"op":"menu"}),&[]).unwrap();
+        for op in ["add-tile","check-update"] {
+            assert!(menu["items"].as_array().unwrap().iter().any(|i| i[1] == op));
+            assert_eq!(dispatch(&json!({"op":op}),&[]).unwrap()["type"],op);
         }
     }
     #[test]
