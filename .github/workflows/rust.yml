@@ -3,6 +3,9 @@ on:
   push:
     branches: [rust-port, master]
     paths: ['rust/**', 'android/**', 'ci/**', '.github/workflows/rust.yml']
+  pull_request:
+    branches: [master]
+    paths: ['rust/**', 'android/**', 'ci/**', '.github/workflows/rust.yml']
   workflow_dispatch:
 
 permissions:
@@ -63,7 +66,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: python3 ci/smoke.py smoke.apk android/build/outputs/apk/debug/*-debug.apk
+          script: python3 ci/smoke.py smoke.apk android/build/outputs/apk/debug/*-debug.apk && bash gradlew -p android --no-daemon connectedDebugAndroidTest
       - uses: actions/upload-artifact@v5
         if: always()
         with:

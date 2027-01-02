@@ -98,6 +98,36 @@ def capture(label, width, height, dpi, pid):
                 raise
 
 
+def click_text(label):
+    for _ in range(5):
+        path = "/sdcard/awg-menu.xml"
+        shell("uiautomator", "dump", path)
+        tree = ET.fromstring(adb("exec-out", "cat", path))
+        node = next((x for x in tree.iter("node") if x.get("text") == label), None)
+        if node is not None:
+            x,y,r,b = map(int, RECT.fullmatch(node.get("bounds")).groups())
+            shell("input","tap",str((x+r)//2),str((y+b)//2))
+            return
+        time.sleep(1)
+    raise AssertionError("Missing menu option: "+label)
+
+def check_tile_prompt():
+    click_text("Меню")
+    click_text("Добавить плитку быстрых настроек")
+    path="/sdcard/awg-tile.xml"
+    for _ in range(5):
+        time.sleep(1)
+        shell("uiautomator","dump",path)
+        tree=ET.fromstring(adb("exec-out","cat",path))
+        nodes=list(tree.iter("node"))
+        system_ui=any(x.get("package")=="com.android.systemui" and "AmneziaWG" in x.get("text","") for x in nodes)
+        fallback=any(x.get("package")==APP and "Дважды проведите вниз" in x.get("text","") for x in nodes)
+        if system_ui or fallback:
+            print("Tile menu reached "+("system prompt" if system_ui else "manual fallback"))
+            shell("input","keyevent","KEYCODE_BACK")
+            return
+    raise AssertionError("No tile prompt or fallback")
+
 def main(apk, populated=False):
     global APP
     APP = PACKAGE + (".smoke" if populated else "")
@@ -128,6 +158,7 @@ def main(apk, populated=False):
                 if not pid:
                     raise AssertionError("App did not start")
             capture(("profiles-" if populated else "") + label, width, height, dpi, pid)
+        if not populated: check_tile_prompt()
     finally:
         shell("wm", "size", "reset")
         shell("wm", "density", "reset")

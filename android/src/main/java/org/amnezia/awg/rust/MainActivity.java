@@ -40,6 +40,8 @@ public final class MainActivity extends Activity {
     private long revision;
     private boolean notified;
     private AlertDialog editor;
+    private boolean tilePending;
+    private final ForkUpdater updater = new ForkUpdater(this);
     private final Runnable poll = new Runnable() {
         @Override public void run() {
             if (!session.equals(state())) refresh();
@@ -239,12 +241,40 @@ public final class MainActivity extends Activity {
             case "restore":
                 getSharedPreferences("vpn",MODE_PRIVATE).edit().putBoolean("restore",result.getBoolean("enabled")).apply();
                 message(text); break;
+            case "add-tile": addTile(); break;
+            case "check-update": updater.check(); break;
             case "about":
                 new AlertDialog.Builder(this).setTitle("AmneziaWG Rust " + BuildConfig.VERSION_NAME)
                     .setMessage("Неофициальная сборка • yavasilek\nRust · awgtun 0.12.0\nAndroid " + Build.VERSION.RELEASE)
                     .setPositiveButton("Закрыть",null).setNeutralButton("Лицензия",(d,w)->license()).show();
                 break;
         }
+    }
+
+    private void manualTile() {
+        new AlertDialog.Builder(this).setTitle("Добавить плитку")
+            .setMessage("Дважды проведите вниз от верхнего края экрана, нажмите «Изменить» (карандаш), найдите «AmneziaWG Rust» и добавьте плитку в быстрые настройки. Если плитка уже добавлена, ничего делать не нужно.")
+            .setPositiveButton("Понятно",null).show();
+    }
+
+    private void addTile() {
+        if (tilePending) return;
+        if (Build.VERSION.SDK_INT < 33) { manualTile(); return; }
+        StatusBarManager manager = getSystemService(StatusBarManager.class);
+        if (manager == null) { manualTile(); return; }
+        tilePending = true;
+        try {
+            manager.requestAddTileService(new ComponentName(this, QuickTile.class),
+                "AmneziaWG Rust", android.graphics.drawable.Icon.createWithResource(this,R.drawable.ic_notification),
+                getMainExecutor(), result -> {
+                    tilePending = false;
+                    if (isFinishing() || isDestroyed()) return;
+                    if (result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED) message("Плитка добавлена.");
+                    else if (result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED) message("Плитка уже добавлена.");
+                    else if (result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED) message("Плитка не добавлена.");
+                    else manualTile();
+                });
+        } catch (RuntimeException e) { tilePending = false; manualTile(); }
     }
 
     private void license() {
